@@ -28,11 +28,12 @@ state:
 1. The source: `https://raw.githubusercontent.com/carlosmarte/LDE-cli-alias-xcode/main/xcode.sh`
    (or the local checkout path if the repo is already cloned on this machine).
 2. The destination file (the default path above, or the user's override).
-3. That `~/.zshrc` will be appended with a `source` line guarded by a file-exists check, unless
-   it already loads the destination (see step 4).
+3. That the shared loader block (step 4) will be appended to `~/.zshrc`, unless it is already
+   there. It sources every `*.sh` file in the directory, not only `xcode.sh`, so list any other
+   `*.sh` files already present.
 4. Whether the destination file already exists and will be overwritten.
-5. Whether `~/.zshrc` already contains an `xcode.sh` source line or a loop that sources every
-   file in the destination directory (if so, you will not add a duplicate).
+5. Whether `~/.zshrc` already contains the loader (if so, you will not add a duplicate), or an
+   older line that sources only `xcode.sh` (if so, ask whether to remove it).
 6. Whether any other sourced file defines the same names. Check with
    `grep -nE 'alias xc[a-z]*=|^xc[a-z]*\(\)' ~/.zshrc "$(dirname "$DEST")"/*.sh`. Whichever file
    is sourced last wins, so name each overlap and say which definition will take effect.
@@ -63,27 +64,47 @@ contains anything else, stop and show it to the user.
 
 ### 4. Wire it into `~/.zshrc`
 
-First check for an existing line:
+All `LDE-cli-alias-*` repos share one loader block, which sources every `*.sh` file in
+`/Users/Shared/LDE/cli-aliases/`. First check what is already there:
 
 ```sh
 grep -nE 'xcode\.sh|cli-aliases' ~/.zshrc
 ```
 
-If a line already sources the chosen destination, or a loop sources every `*.sh` file in its
-directory, skip this step. If a line sources `xcode.sh` from a different path, tell the user and
-ask whether to replace it. Otherwise append:
+- **The loader, or another loop over that directory, is present:** do not add it again.
+- **A line sources only `xcode.sh`:** with the loader, the file would load twice. Ask the user
+  whether to remove that line, and remove nothing else.
+- **No loader:** append it:
 
 ```sh
-cat >> ~/.zshrc <<'ZSH'
+grep -qF '>>> LDE cli-aliases loader >>>' ~/.zshrc || cat >> ~/.zshrc <<'ZSH'
 
-# LDE-cli-alias-xcode aliases
-[ -f /Users/Shared/LDE/cli-aliases/xcode.sh ] && source /Users/Shared/LDE/cli-aliases/xcode.sh
+# >>> LDE cli-aliases loader >>>
+# Sources every LDE-cli-alias-* file; (N) = no error when the folder is empty or missing
+for _lde_alias_file in /Users/Shared/LDE/cli-aliases/*.sh(N); do
+  source "$_lde_alias_file"
+done
+unset _lde_alias_file
+# <<< LDE cli-aliases loader <<<
 ZSH
 ```
 
-Substitute the real destination if the user chose a different path. Append only. Do not rewrite
-or reorder other content in `~/.zshrc`, and do not touch `~/.zprofile`, `~/.bashrc`, or any other
-shell file unless the user asks.
+**Warnings. Tell the user about any that apply:**
+
+- **Add it once.** Never add a second loader or a per-repo `source` line for this directory.
+- **Every `*.sh` file in the directory runs in every new terminal.** Name any file there that you
+  did not install, and do not make the directory writable by other users.
+- **Name clashes: the last file wins.** Files load in alphabetical order.
+- **Keep the files fast.** Commands that run while a file loads slow down every new terminal.
+- **zsh only.** `(N)` is a syntax error in bash. For `~/.bashrc`, use the bash version in
+  `README.md`.
+
+If the user chose a destination outside that directory, the loader will not find it. Append a
+guarded line for that file instead: `[ -f "/their/path/xcode.sh" ] && source "/their/path/xcode.sh"`.
+
+Append only, apart from an older line the user agreed to remove. Do not rewrite or reorder other
+content in `~/.zshrc`, and do not touch `~/.zprofile`, `~/.bashrc`, or any other shell file unless
+the user asks.
 
 ### 5. Check the prerequisites
 
@@ -128,7 +149,8 @@ install apps, or create archives.
 - Default destination: `/Users/Shared/LDE/cli-aliases/xcode.sh`.
 - Always ask and confirm before pulling the file and before editing `~/.zshrc`.
 - Never overwrite an existing destination file or `~/.zshrc` line without saying so first.
-- Append to `~/.zshrc`; never rewrite it.
+- Append to `~/.zshrc`; never rewrite it. Add the shared loader at most once.
+- Never remove the shared loader when uninstalling a single alias file.
 - Never delete or edit another alias file to resolve a name overlap without the user's say-so.
 
 ## Task: update an existing install
@@ -138,8 +160,8 @@ Re-run step 3 to the same destination (confirm first, since it overwrites), then
 
 ## Task: uninstall
 
-Confirm first, then remove the `source` block from `~/.zshrc` (if step 4 added one) and delete
-the destination file.
+Confirm first, then delete the destination file. Leave the loader in `~/.zshrc`, because other
+`LDE-cli-alias-*` files use it. Remove only a line that sources `xcode.sh` by name, if there is one.
 
 ## Using the shortcuts as an agent
 
